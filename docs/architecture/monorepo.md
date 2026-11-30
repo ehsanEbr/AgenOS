@@ -1,6 +1,8 @@
-# Monorepo architecture (Phase 1.1, extended in 1.2 and 1.3)
+# Monorepo architecture (Phase 1.1, extended through Phase 2.4)
 
-Implements the foundation described in the specification, sections 4 and 17, reduced to the scope of Phase 1.1.
+The dependency rules below are the Phase 1.1 foundation (specification sections 4 and 17, reduced to that phase's scope).
+The project table and the trees that follow describe the repository as it is now: the worker, identity, organizations,
+projects and the web UI from Phases 1.5 through 2.4 are in this tree.
 
 ## Workspace
 
@@ -11,16 +13,16 @@ Implements the foundation described in the specification, sections 4 and 17, red
 - **TypeScript**: `tsconfig.base.json` holds shared strict settings (`strict`, `noImplicitOverride`,
   `isolatedModules`, ...). Each project extends it and sets its own module system.
 
-| Project              | Type | Scope   | Runtime / build                                                     |
-| -------------------- | ---- | ------- | ------------------------------------------------------------------- |
-| `apps/web`           | app  | web     | React 19, Vite 7; ESM                                               |
-| `apps/api`           | app  | backend | NestJS 11 on Express 5; CommonJS via `nest build` (tsc)             |
-| `apps/worker`        | app  | backend | Framework-free BullMQ worker host; CommonJS via `tsc`               |
-| `tests/system`       | app  | backend | Docker system tests (vitest); drives the Compose stack from outside |
-| `packages/contracts` | lib  | shared  | Zod 4 only; built with tsup to CJS + ESM + `.d.ts`                  |
-| `packages/config`    | lib  | backend | Zod only; env parsing helpers (api, worker)                         |
-| `packages/logger`    | lib  | backend | pino options and redaction (api, worker)                            |
-| `packages/queue`     | lib  | backend | BullMQ + ioredis wrappers, retry policy, `QueueProducer`            |
+| Project              | Type | Scope   | Runtime / build                                                                             |
+| -------------------- | ---- | ------- | ------------------------------------------------------------------------------------------- |
+| `apps/web`           | app  | web     | React 19, Vite 7; ESM                                                                       |
+| `apps/api`           | app  | backend | NestJS 11 on Express 5; CommonJS via `nest build` (tsc)                                     |
+| `apps/worker`        | app  | backend | Framework-free BullMQ worker host; CommonJS via `tsc`                                       |
+| `tests/system`       | app  | backend | vitest system tests and Playwright browser tests; both drive the Compose stack from outside |
+| `packages/contracts` | lib  | shared  | Zod 4 only; built with tsup to CJS + ESM + `.d.ts`                                          |
+| `packages/config`    | lib  | backend | Zod only; env parsing helpers (api, worker)                                                 |
+| `packages/logger`    | lib  | backend | pino options and redaction (api, worker)                                                    |
+| `packages/queue`     | lib  | backend | BullMQ + ioredis wrappers, retry policy, `QueueProducer`                                    |
 
 `@agentos/contracts` ships both CJS (consumed by the Nest API) and ESM (consumed by Vite) from one build.
 Applications consume the **built** output, which is why `dev` depends on `^build`.
@@ -58,11 +60,13 @@ Caveats:
 NestJS modular monolith. The full structure, conventions and rules are in **[backend.md](backend.md)** (single source of truth); in short:
 
 ```text
-src/main.ts, app.module.ts   composition root (global pipe + filters registered here only)
+src/main.ts, app.module.ts   composition root (global pipe, filters and the authentication guard)
 src/bootstrap/               HTTP setup shared by main.ts and tests
 src/common/                  AppError, error filter, request context, logging, validation pipe, OpenAPI helpers
-src/modules/                 config, database, redis, health today; one folder per future domain
-prisma/schema/, prisma.config.ts   Prisma schema files (no models yet) and CLI configuration
+src/modules/                 config, database, redis, health; domain modules audit, identity, organizations, projects
+prisma/schema/               multi-file schema: base, identity, organizations, projects, audit
+prisma/migrations/           committed migrations, applied as the migration role
+prisma.config.ts             Prisma 6 CLI configuration
 test/                        e2e (stubbed infrastructure), integration (real PostgreSQL/Redis), shared test support
 ```
 
@@ -79,23 +83,54 @@ React 19 + Vite 7 + Ant Design 6 + React Router 7 + TanStack Query + Zustand + i
 
 ```text
 src/app/        composition: providers, the route table, the shell layout, preference state
-src/features/   one folder per product area, public surface = index.ts (today: home, health)
+src/features/   one folder per product area, public surface = index.ts
+                (auth, organizations, projects, home, health)
 src/shared/     bottom layer: API client, theme, i18n infrastructure, UI primitives (no knowledge of features/app)
 src/test/       render helpers, media mock, contract-typed API fixtures
 ```
 
 Dependency direction `app -> features -> shared` is enforced by ESLint; feature-to-feature internals and cycles by `tools/check-module-boundaries.mjs`
 (run inside the web `lint` target and by `pnpm check:architecture`). `fetch` is allowed only in `shared/api/client.ts` and `import.meta.env` only in
-`shared/config/env.ts`. Decisions: [ADR-0005](../adr/0005-frontend-architecture.md).
+`shared/config/env.ts`. Decisions: [ADR-0005](../adr/0005-frontend-architecture.md). Sign-in, organizations and projects:
+[frontend.md](frontend.md) section 13 and [ADR-0012](../adr/0012-phase-2-4-web-ui-foundations.md).
 
 ## packages/contracts
 
-Exports `apiErrorSchema`, `CORRELATION_ID_HEADER`, `healthResponseSchema`, `readinessResponseSchema`, `idSchema`,
-`isoDateTimeSchema`, the pagination/sorting contracts (`paginationQuerySchema`, `paginatedSchema`, `sortQuerySchema`) and the
-inferred types. Depends on `zod` only. Add a schema here only when both sides use it.
+One Zod module per shared surface, re-exported from `src/index.ts`. Depends on `zod` only. Add a schema here only when
+both sides use it.
 
-## Out of scope (not yet implemented)
+| Module          | What it holds                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `api-error`     | `apiErrorSchema`, `CORRELATION_ID_HEADER`                                                   |
+| `primitives`    | `idSchema`, `isoDateTimeSchema`                                                             |
+| `pagination`    | `paginationQuerySchema`, `paginatedSchema`, `sortQuerySchema` (`MAX_PAGE_SIZE` is 100)      |
+| `health`        | liveness and readiness responses                                                            |
+| `identity`      | email canonicalization, passwords, users, sessions, register / login / me / password change |
+| `permissions`   | organization roles, project roles, the permission catalog and the two role checks           |
+| `organizations` | organization and membership requests and responses                                          |
+| `projects`      | project and project-member requests, responses and the list query                           |
+| `audit`         | append-only event contract; each action has a strict metadata schema                        |
+| `jobs`          | queue names, the job envelope and the diagnostic `system.ping` job                          |
 
-BullMQ and every worker/scheduler process, authentication, organizations/projects, LLM providers, agent execution, MCP,
-repository indexing, product dashboards, and any database entity. The earlier Phase 1 implementation of queues and a
-worker is on branch `phase-1-foundation`.
+The HTTP behavior that uses these contracts is in [backend.md](backend.md) sections 12 to 14.
+
+## Not built yet
+
+Still only in the technical specification, not in this tree:
+
+- Agent runtime, model providers, the MCP gateway, repository indexing, and product areas beyond sign-in, organizations
+  and projects.
+- A scheduler app. Worker projects are tagged so a future `apps/scheduler` can exist; there is no such project today.
+- Domain jobs. The only job definition is `system.ping` (`packages/contracts/src/jobs.ts`, handled in `apps/worker`).
+  The API does not enqueue it. See [workers.md](workers.md).
+- An audit read API. The writer and the table exist; reading them is deferred
+  ([ADR-0010](../adr/0010-identity-organizations-projects.md) decision 5).
+
+These are on `main`. Do not look for the current implementations on `phase-1-foundation`; that branch is an earlier,
+larger Phase 1 snapshot:
+
+- The BullMQ worker host is `apps/worker`. Operational guide: [workers.md](workers.md).
+- Authentication, organizations and projects: [backend.md](backend.md) sections 12 to 14 and
+  [frontend.md](frontend.md) section 13.
+- PostgreSQL schemas `identity`, `projects` and `security`, with committed migrations. Workflow:
+  [infrastructure.md](infrastructure.md).

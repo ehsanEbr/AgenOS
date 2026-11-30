@@ -3,9 +3,9 @@
 The rulebook for `apps/web`: React 19, Vite 7, Ant Design 6, React Router 7, TanStack Query 5, Zustand 5, i18next, Zod
 contracts shared with the API. Rules marked **[enforced]** fail `pnpm lint`; the rest are conventions reviewers check.
 Decisions and reasons: [ADR-0005](../adr/0005-frontend-architecture.md). The API this app talks to follows
-[backend.md](backend.md) (error shape, pagination, correlation ids). The accepted design for the first real feature (sign-in,
-organizations, projects) is [ADR-0012](../adr/0012-phase-2-4-web-ui-foundations.md), summarized in section 13; it is **not implemented yet**,
-and sections 1 to 12 describe what exists.
+[backend.md](backend.md) (error shape, pagination, correlation ids). Sign-in, organizations and projects are in the tree.
+[ADR-0012](../adr/0012-phase-2-4-web-ui-foundations.md) is the decision, and section 13 is the behavior. Sections 1 to 12
+are the conventions those screens follow.
 
 ## 1. Directory structure
 
@@ -20,9 +20,9 @@ apps/web/
     │   ├── providers/              AppProviders, ThemeProvider (theme/locale/direction), I18nProvider, query-client.ts
     │   ├── router/                 routes.tsx (THE route table), create-router.ts, NotFoundPage, RouteErrorPage
     │   ├── layouts/                AppShell (sidebar/drawer + header + <main>), navigation.tsx, SidebarNav, PreferenceControls ...
-    │   ├── state/                  ui-preferences.store.ts (Zustand: theme, language, sidebar)
+    │   ├── state/                  ui-preferences.store.ts (Zustand: theme, language, sidebar, last-used organization)
     │   └── i18n/                   shell messages, resources.ts (all namespaces), create-i18n.ts, typed-keys declaration
-    ├── features/<name>/            ONE FOLDER PER PRODUCT AREA (today: home, health)
+    ├── features/<name>/            ONE FOLDER PER PRODUCT AREA (auth, organizations, projects, home, health)
     │   ├── index.ts                PUBLIC INTERFACE: routes, messages, the few components/hooks others may use
     │   ├── api.ts                  endpoint functions (apiRequest + contract schema)
     │   ├── queries.ts              query keys + TanStack Query hooks

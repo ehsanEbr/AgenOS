@@ -1,7 +1,8 @@
 # Backend architecture and conventions (Phase 1.3, amended in Phases 2.1, 2.2 and 2.3)
 
-This is the rulebook for `apps/api`. Every future domain (Identity, Projects, Agent Runtime, Model Intelligence, MCP
-Gateway, Software Intelligence, Observability, Security) is built the way this document describes. Rules marked
+This is the rulebook for `apps/api`. Every domain module is built the way this document describes. Identity,
+organizations and projects exist (sections 12 to 14). Agent Runtime, Model Intelligence, MCP Gateway, Software
+Intelligence, Observability and Security do not. Rules marked
 **[enforced]** fail `pnpm lint` or `pnpm check:architecture`; the rest are conventions reviewers check.
 
 Decisions and their reasons: [ADR-0004](../adr/0004-backend-architecture.md); identity, tenancy, authorization and audit:
@@ -37,8 +38,9 @@ apps/api/src/
 
 Start flat. Move to layered when the service layer starts to mix business rules with orchestration, or when rules need
 to be unit-tested without Nest or a database. **Create only the folders that have content**: no empty layers, no
-pass-through classes. `config`, `database`, `redis` and `health` are flat; `identity` is layered, and `audit` has only the layers it needs
-(`application/` and `infrastructure/`, because a module that touches the database must keep Prisma in an `infrastructure/` folder).
+pass-through classes. `config`, `database`, `redis` and `health` are flat. `identity`, `organizations` and `projects`
+are layered. `audit` has only the layers it needs (`application/` and `infrastructure/`, because a module that touches
+the database must keep Prisma in an `infrastructure/` folder).
 
 ### Layered module layout (illustrative; `modules/identity` is the real example)
 
@@ -306,8 +308,9 @@ import { currentCorrelationId } from '../../common/request-context';
 
 It follows `await`, timers and `Promise.all`, never leaks between concurrent requests, and survives body parsing; all
 three are tested. It is registered as Nest module middleware (after the body parser) on purpose: registering it with
-`app.use()` before the parser can lose the store. **Keep it tiny**: it carries ids for correlation, not business state. When a
-future phase adds identity, add `userId`/`organizationId` here (and to the log mixin) rather than creating another store.
+`app.use()` before the parser can lose the store. **Keep it tiny**: it carries the correlation id, not business state.
+The authenticated caller is not stored here. Controllers receive a `Principal` with `@CurrentPrincipal()` and pass it
+into services (section 12). Do not add `userId` or `organizationId` to this store.
 Outside a request (startup, shutdown, background work) `currentCorrelationId()` is `undefined`.
 
 **Logging.** JSON via pino/nestjs-pino. Use Nest's `Logger` (`private readonly logger = new Logger(MyService.name)`).
